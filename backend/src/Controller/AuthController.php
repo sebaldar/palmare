@@ -20,6 +20,22 @@ final class AuthController
      * Hash bcrypt di una stringa casuale, che nessuna password può
      * soddisfare: serve solo a far pagare il costo di password_verify()
      * anche quando l'email non esiste (vedi login()).
+     *
+     * NON È UN SEGRETO, benché i rilevatori automatici lo segnalino — è
+     * successo con GitGuardian il 30 agosto 2026, alla prima pubblicazione del
+     * repository. La segnalazione è legittima: un hash bcrypt assegnato a una
+     * costante che si chiama "PASSWORD" è, quasi sempre, una credenziale
+     * sfuggita. Qui no, per tre ragioni:
+     *
+     *   - bcrypt non è reversibile: dall'hash non si ricava la stringa;
+     *   - quella stringa non è la password di nessun account, non è
+     *     memorizzata in "users" e non apre niente;
+     *   - verificato: non corrisponde ad alcuna password in uso.
+     *
+     * Va marcato come falso positivo nello strumento, non rimosso: toglierlo
+     * significherebbe rinunciare all'equalizzazione dei tempi e rendere di
+     * nuovo enumerabili gli account (vedi il commento in login(), con la
+     * misura: 1,8 ms contro 44 ms).
      */
     private const DUMMY_PASSWORD_HASH = '$2y$10$XnHkc3Nd3vPuZq5ZH73pZuHbBHgdo8EGU4yo2Qr1vPoGgqaPH/zXq';
 
