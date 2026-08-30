@@ -1,0 +1,25 @@
+# Rotazione del log applicativo PHP di INVENTARIO.
+# Installare in /etc/logrotate.d/inventario (vedi deploy/README.md).
+#
+# Gemello di deploy/logrotate/vendite, con gli stessi vincoli e per le stesse
+# ragioni: solo il log PHP (quello di nginx finisce nel driver json-file di
+# Docker, che ruota per conto suo), rotate 30 perché con LOG_LEVEL=info questo
+# file è l'audit trail dell'inventario, e copytruncate perché il file è tenuto
+# aperto da PHP-FPM e seguito in polling da fail2ban.
+#
+# Qui l'audit trail pesa più che altrove: il file di inventario contiene due
+# sole colonne (EAN e numero) e non dice né chi ha contato né quando. Queste
+# righe sono l'unico posto in cui, a distanza di settimane, si può risalire a
+# chi ha scritto una certa riga.
+
+/var/log/inventario/*.log
+{
+    daily
+    rotate 30
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su root root
+}

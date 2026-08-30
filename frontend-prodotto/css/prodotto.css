@@ -1,0 +1,42 @@
+/* PRODOTTO: sovrascrive style.css (il foglio condiviso) e aggiunge le sole
+   regole della scheda articolo, che le altre due app non hanno — l'immagine
+   del prodotto e la riga ditta/codice.
+
+   È tutto ciò che distingue questo foglio da quello di VENDITE: .product-card,
+   .product-descr, .product-prezzo, .product-ean e .product-quantita erano già
+   identiche nei due progetti, verificato regola per regola al momento della
+   fusione. */
+:root {
+  --color-primary: #0b5fa4;
+  --color-primary-dark: #084a80;
+}
+
+.product-image {
+  width: 100%;
+  max-width: 260px;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #fafafa;
+}
+
+.product-ditta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+.product-ditta {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-muted);
+}
+
+.product-codice {
+  font-size: 0.8rem;
+  color: var(--color-muted);
+}

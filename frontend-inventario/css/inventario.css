@@ -1,0 +1,198 @@
+/* INVENTARIO: sovrascrive style.css (il foglio condiviso con VENDITE) e
+   aggiunge le sole schermate che qui non esistono.
+
+   Il colore non è un vezzo: le tre PWA si installano fianco a fianco sulla
+   stessa schermata home e si usano con l'articolo in mano. Arancio contro il
+   verde di VENDITE e il blu di PRODOTTO dice a colpo d'occhio in quale si sta
+   scansionando — e scansionare nell'app sbagliata significa registrare una
+   vendita mai avvenuta.
+
+   Era blu (#1d4ed8) fino alla fusione con PRODOTTO, che è blu anch'esso
+   (#0b5fa4): a colpo d'occhio erano la stessa icona. È stato cambiato questo
+   e non quello della scheda prodotto, perché l'inventario era nato da un
+   giorno mentre il blu di PRODOTTO è quello che i clienti hanno installato da
+   mesi. */
+:root {
+  --color-primary: #c2410c;
+  --color-primary-dark: #9a3412;
+}
+
+/* --- Intestazione: due pulsanti invece di uno ---------------------------- */
+.header-actions {
+  position: absolute;
+  right: var(--spacing);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  gap: 8px;
+}
+
+.btn-header {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  color: #fff;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+/* --- Scelta del file ------------------------------------------------------ */
+.nuovo-file-form {
+  width: 100%;
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  padding: var(--spacing);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nuovo-file-form label {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.nuovo-file-form input {
+  padding: 10px 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  font-size: 1rem;
+}
+
+.nuovo-file-form .hint {
+  text-align: left;
+  margin: 0;
+}
+
+.nuovo-file-form .btn {
+  margin-top: 8px;
+  max-width: none;
+}
+
+.sezione-titolo {
+  width: 100%;
+  margin: 8px 0 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+
+.file-list {
+  width: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.file-riga {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  padding: 12px var(--spacing);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.file-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.file-nome {
+  margin: 0;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.file-meta {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--color-muted);
+}
+
+.file-azioni {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 44px di lato: la dimensione minima di un bersaglio tattile, come per lo
+   stepper della quantità. */
+.btn-icona {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.btn-icona:active {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+/* --- Scanner e risultato -------------------------------------------------- */
+.file-attivo {
+  width: 100%;
+  margin: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.file-attivo strong {
+  color: var(--color-text);
+  word-break: break-all;
+}
+
+.product-card.count-registered {
+  border-top: 4px solid var(--color-primary);
+}
+
+.conteggio-esito {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  margin: 4px 0 0;
+}
+
+.conteggio-riga {
+  font-size: 0.85rem;
+  color: var(--color-muted);
+  margin: 2px 0 0;
+}
+
+/* La correzione è distruttiva nel senso che conta, quindi non è un pulsante
+   primario: sta sotto, in tono minore, e dice esattamente cosa farà. */
+.conteggio-azioni {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.conteggio-azioni .btn {
+  width: auto;
+  flex: 1;
+  max-width: none;
+}
+
+.confronto-giacenza {
+  width: 100%;
+  margin: 8px 0 0;
+  font-size: 0.9rem;
+}

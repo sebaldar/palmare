@@ -1,0 +1,22 @@
+# Il contesto di build è la radice del repository (vedi docker-compose.yml):
+# senza queste esclusioni finirebbero nel daemon Docker (e nell'immagine
+# backend, che fa "COPY backend/ ./") anche il .env con le credenziali del
+# database, la cronologia git e le dipendenze di sviluppo.
+.git
+.gitignore
+.env
+audit/
+docs/
+README.md
+
+# Dipendenze e strumenti di sviluppo: l'immagine di produzione rigenera
+# l'autoload con --no-dev e non deve contenere PHPUnit né i test.
+backend/vendor/
+backend/tests/
+backend/phpunit.xml
+backend/.phpunit.cache/
+
+# Log e store locali eventualmente presenti fuori da Docker
+*.log
+*.sqlite
+*.sqlite-*

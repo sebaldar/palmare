@@ -1,0 +1,42 @@
+# Jail VENDITE + INVENTARIO: seconda barriera oltre al rate limit di nginx.
+#
+# Il rate limit (limit_req, 10 login/minuto per IP) rallenta un attacco; questa
+# jail lo interrompe, bloccando l'indirizzo a livello di nginx per un'ora.
+#
+# Installare in /etc/fail2ban/jail.d/vendite.local (vedi deploy/README.md).
+
+[vendite-login]
+enabled   = true
+filter    = vendite-login
+action    = vendite-nginx-deny
+
+# Log applicativi dei backend, su bind mount dell'host (PHP_LOG_DIR e
+# INVENTARIO_LOG_DIR in .env) e non su volume Docker: fail2ban rifiuta di
+# avviarsi in blocco — portandosi dietro anche la jail sshd — se una qualsiasi
+# jail non trova il proprio file. Questi percorsi esistono sull'host
+# indipendentemente dallo stato di Docker, e install.sh li crea prima di
+# riavviare il servizio.
+#
+# Due logpath e UNA sola jail, non due jail: le due applicazioni condividono
+# l'archivio delle credenziali (volume "auth_data"), quindi chi tenta password
+# a raffica su una delle due sta attaccando lo stesso archivio. Il conteggio
+# dei tentativi dev'essere unico, altrimenti alternando i due domini si
+# raddoppia il numero di tentativi concessi prima del ban.
+logpath   = /var/log/vendite/app.log
+            /var/log/inventario/app.log
+
+# Obbligatorio: /etc/fail2ban/jail.d/defaults-debian.conf imposta
+# "backend = systemd" per tutte le jail, che non sa leggere un file.
+backend   = polling
+
+# maxretry alto di proposito: le app hanno pochi operatori e sbagliare la
+# password in cassa non deve trasformarsi in un'ora di blocco. Dieci errori
+# in dieci minuti non sono una battitura sbagliata; e per un attaccante il
+# rate limit di nginx rende comunque quel tetto immediato.
+maxretry  = 10
+findtime  = 10m
+bantime   = 1h
+
+# Rete WireGuard (il proxy stesso) e IP di casa: mai bloccabili, per non
+# perdere l'accesso all'applicazione.
+ignoreip  = 127.0.0.1/8 ::1 10.10.0.0/24 203.0.113.99

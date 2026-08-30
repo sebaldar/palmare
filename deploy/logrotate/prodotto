@@ -1,0 +1,31 @@
+# Rotazione del log applicativo PHP di PRODOTTO.
+# Installare in /etc/logrotate.d/prodotto (vedi deploy/README.md).
+#
+# Come i gemelli "vendite" e "inventario", ma con due differenze:
+#
+# - NON è sorvegliato da fail2ban: l'applicazione non ha login, quindi non
+#   produce login falliti da contare.
+# - In esercizio normale è VUOTO. A differenza di VENDITE e INVENTARIO, che
+#   con LOG_LEVEL=info scrivono una riga per ogni operazione, PRODOTTO non
+#   registra le consultazioni: qui finiscono solo gli errori. La traccia delle
+#   richieste è nell'access log di nginx, che nell'immagine ufficiale è un
+#   symlink a /dev/stdout e finisce nel driver json-file di Docker (max-size
+#   10m, max-file 3 in docker-compose.yml), quindi ruota già per conto suo.
+#
+# Il file resta comunque su bind mount dell'host e non su volume Docker,
+# perché un log di errori che nessuno riesce a leggere quando serve non serve
+# a niente.
+#
+# copytruncate perché PHP-FPM tiene il file aperto per descrittore.
+
+/var/log/prodotto/*.log
+{
+    daily
+    rotate 30
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su root root
+}

@@ -1,0 +1,385 @@
+# Il progetto si chiama ancora "vendite" mentre la directory è ormai PALMARE e
+# le applicazioni sono due. NON è una svista, ed è meglio non "sistemarlo" di
+# passaggio: da questo nome derivano i prefissi dei volumi, e cambiarlo
+# significa che "vendite_auth_data" — lo store SQLite con gli operatori di
+# ENTRAMBE le app — non viene più trovato e riparte vuoto. Il rinominio va
+# fatto quando lo si vuole fare davvero, migrando i volumi a mano e
+# accettando un fermo del servizio.
+name: palmare
+
+# ------------------------------------------------------------------------------
+# Tre applicazioni nello stesso progetto Compose:
+#
+#   VENDITE     vendite.example.com      porta host 8182   scrive
+#   INVENTARIO  inventario.example.com   porta host 8186   scrive solo l'EAN
+#   PRODOTTO    prodotto.example.com     porta host 8181   legge, PUBBLICA
+#
+# PRODOTTO è l'unica senza login, raggiungibile da chiunque: non monta il
+# volume delle credenziali, sta su una rete Docker sua, e il suo backend non
+# espone nemmeno le rotte /api/auth (APP_MODULE, vedi backend/public/index.php).
+#
+# Il reverse proxy gira FUORI da Docker, raggiunto/raggiungibile solo tramite
+# un IP instradato dentro la mesh WireGuard. I frontend pubblicano quindi le
+# loro porte sull'host, ma vincolate esplicitamente a quell'IP
+# (FRONTEND_BIND_IP in .env) — mai su 0.0.0.0. Il reverse proxy si connette a
+# FRONTEND_BIND_IP:<porta>. Porte diverse fra loro per poter coesistere sullo
+# stesso host e sullo stesso reverse proxy.
+#
+# Reti: una per applicazione, dedicata alla comunicazione fra il suo frontend
+# e il suo backend (FastCGI). Sono separate di proposito: sulla stessa rete il
+# frontend di VENDITE potrebbe parlare col backend di INVENTARIO e viceversa,
+# e l'isolamento fra le due app dipenderebbe solo dalla configurazione di
+# nginx. Costo zero, una garanzia in più.
+# ------------------------------------------------------------------------------
+networks:
+  internal:
+    driver: bridge
+  internal_inventario:
+    driver: bridge
+  internal_prodotto:
+    driver: bridge
+
+volumes:
+  nginx_logs:
+  inventario_nginx_logs:
+  prodotto_nginx_logs:
+  # Store SQLite delle credenziali operatore: unica eccezione di scrittura
+  # (insieme ai log e ai tmpfs) sul filesystem "read_only" del backend.
+  #
+  # CONDIVISO fra i due backend: stessi operatori, creati una volta sola con
+  # bin/create-user.php. Ne consegue che chi accede a VENDITE accede anche a
+  # INVENTARIO: se un giorno servisse distinguerli, la strada è una colonna
+  # in "users" e un controllo al login, non un secondo store.
+  auth_data:
+
+services:
+  vendite_frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+    image: palmare/vendite-frontend:${APP_VERSION:-1.0.0}
+    container_name: vendite_frontend
+    restart: unless-stopped
+    networks:
+      - internal
+    ports:
+      # Pubblicata SOLO sull'IP dell'interfaccia WireGuard: mai su 0.0.0.0.
+      - "${FRONTEND_BIND_IP}:${FRONTEND_BIND_PORT:-8182}:8182"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - nginx_logs:/var/log/nginx
+      # Blocklist gestita da fail2ban sull'host (jail "vendite-login"):
+      # sola lettura per il container, che la include nella server block.
+      # Il ban deve avvenire qui e non sul firewall, perché a livello di
+      # rete tutte le richieste arrivano dal reverse proxy e non dal client.
+      - ${BLOCKLIST_DIR:-/var/lib/vendite/blocklist}:/etc/nginx/blocklist:ro
+      # mode esplicito: il container gira come utente non-root "nginx" e,
+      # senza "mode", i mount tmpfs risultano di default non scrivibili da
+      # un utente diverso da root (mkdir fallisce con Permission denied).
+      # Attenzione: a differenza di "docker run --tmpfs ...,mode=1777" (che
+      # interpreta la stringa come ottale), Docker Compose passa "mode:" come
+      # intero DECIMALE all'API — serve quindi il decimale equivalente
+      # all'ottale 1777 (rwxrwxrwt), cioè 1023.
+      - type: tmpfs
+        target: /var/cache/nginx
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /var/run
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          mode: 1023
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8182/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    depends_on:
+      vendite_backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  vendite_backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    image: palmare/backend:${APP_VERSION:-1.0.0}
+    container_name: vendite_backend
+    restart: unless-stopped
+    networks:
+      - internal
+    env_file:
+      - .env
+    environment:
+      # Utenza con il perimetro minimo della cassa: SELECT sull'anagrafica,
+      # UPDATE sulle sole colonne "esistente" e "codice_EAN" di merci,
+      # SELECT/INSERT su vendite e UPDATE sulla sola colonna "numero".
+      # Nessun DELETE, nessun accesso a clienti, ordini_web, tessere o coupons
+      # — e nessun accesso da Internet, l'utenza esiste solo su 10.10.0.4
+      # (sql/005_utente_vendite.sql, attiva dal 30 agosto 2026).
+      #
+      # Da qui in poi app_generale, che ha ALL PRIVILEGES sull'intero schema,
+      # non è più usata da nessuna delle tre applicazioni: resta solo come via
+      # di emergenza se il tunnel WireGuard cade (procedura nel .env).
+      DB_USERNAME: ${VENDITE_DB_USERNAME}
+      DB_PASSWORD: ${VENDITE_DB_PASSWORD}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      # Bind mount su una directory dell'host, non un volume Docker: il log
+      # applicativo è letto da due servizi di sistema (logrotate e la jail
+      # fail2ban "vendite-login"), e fail2ban rifiuta di avviarsi IN BLOCCO
+      # — tirandosi dietro anche la jail sshd — se una qualsiasi jail non
+      # trova il proprio file di log. Un percorso stabile sull'host, creato
+      # da deploy/install.sh e indipendente dallo stato di Docker, rende
+      # quel guasto impossibile. La directory dev'essere di uid 10001
+      # (appuser nel container): ci pensa install.sh.
+      - ${PHP_LOG_DIR:-/var/log/vendite}:/var/log/app
+      - auth_data:/var/lib/app/auth
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          mode: 1023   # = ottale 1777 (rwxrwxrwt); vedi nota sul servizio vendite_frontend
+      # Necessario solo se DB_SSL=true e si usa un certificato CA custom:
+      # montare il file indicato in DB_SSL_CA in sola lettura, es.:
+      # - ./docker/backend/certs/mysql-ca.pem:/etc/ssl/certs/mysql-ca.pem:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ----------------------------------------------------------------------------
+  # INVENTARIO — inventario.example.com
+  # ----------------------------------------------------------------------------
+  inventario_frontend:
+    build:
+      context: .
+      dockerfile: docker/inventario-frontend/Dockerfile
+    image: palmare/inventario-frontend:${INVENTARIO_VERSION:-1.0.0}
+    container_name: inventario_frontend
+    restart: unless-stopped
+    networks:
+      - internal_inventario
+    ports:
+      # Pubblicata SOLO sull'IP dell'interfaccia WireGuard: mai su 0.0.0.0.
+      - "${FRONTEND_BIND_IP}:${INVENTARIO_BIND_PORT:-8186}:8186"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - inventario_nginx_logs:/var/log/nginx
+      # La STESSA blocklist di VENDITE, in sola lettura: la jail fail2ban
+      # sorveglia i log di entrambe le applicazioni e scrive in un unico
+      # file. Un indirizzo che martella il login di una delle due viene
+      # bloccato su tutte e due — è lo stesso attaccante contro lo stesso
+      # archivio di credenziali, che i due backend condividono.
+      - ${BLOCKLIST_DIR:-/var/lib/vendite/blocklist}:/etc/nginx/blocklist:ro
+      # mode 1023 = ottale 1777: vedi la nota estesa sul servizio "vendite_frontend".
+      - type: tmpfs
+        target: /var/cache/nginx
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /var/run
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          mode: 1023
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8186/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    depends_on:
+      inventario_backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  inventario_backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    # Stessa immagine del backend di VENDITE, stesso codice: cambia solo la
+    # configurazione. Il tag è distinto perché le due app possono trovarsi su
+    # versioni diverse fra un rilascio e l'altro.
+    image: palmare/backend:${APP_VERSION:-1.0.0}
+    container_name: inventario_backend
+    restart: unless-stopped
+    networks:
+      - internal_inventario
+    env_file:
+      - .env
+    environment:
+      # Espone SOLO le rotte /api/inventario/* (vedi backend/public/index.php).
+      APP_MODULE: inventario
+      # Utente MariaDB dedicato: SELECT sull'anagrafica e UPDATE sulla SOLA
+      # colonna codice_EAN (vedi sql/002_utente_inventario.sql). Il fatto che
+      # questa applicazione non possa scrivere né su "vendite" né sulla
+      # giacenza non dipende dal codice: glielo impedisce il database.
+      DB_USERNAME: ${INVENTARIO_DB_USERNAME}
+      DB_PASSWORD: ${INVENTARIO_DB_PASSWORD}
+      # Cookie distinto da quello di VENDITE. I due domini sono comunque
+      # separati (il cookie è host-only), ma un nome diverso rende leggibile
+      # quale sessione si sta guardando negli strumenti del browser.
+      SESSION_COOKIE_NAME: inventario_session
+      INVENTARIO_DATA_DIR: /var/lib/app/inventario
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      # Log applicativo su bind mount dell'host, come per VENDITE e per la
+      # stessa ragione: lo leggono logrotate e la jail fail2ban, che non parte
+      # se un suo logpath non esiste. Directory di uid 10001 (appuser nel
+      # container): la crea deploy/install.sh.
+      - ${INVENTARIO_LOG_DIR:-/var/log/inventario}:/var/log/app
+      - auth_data:/var/lib/app/auth
+      # I file di inventario. Bind mount su un percorso stabile dell'host e
+      # non volume Docker: sono il prodotto del lavoro e vanno ripresi da
+      # fuori (backup, reimportazione nel gestionale, ispezione), non sepolti
+      # sotto /var/lib/docker/volumes. L'app li sa comunque scaricare da sola.
+      - ${INVENTARIO_DATA_DIR:-/var/lib/inventario/data}:/var/lib/app/inventario
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          mode: 1023   # = ottale 1777 (rwxrwxrwt); vedi nota sul servizio vendite_frontend
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ----------------------------------------------------------------------------
+  # PRODOTTO — prodotto.example.com (consultazione pubblica, senza login)
+  # ----------------------------------------------------------------------------
+  prodotto_frontend:
+    build:
+      context: .
+      dockerfile: docker/prodotto-frontend/Dockerfile
+    image: palmare/prodotto-frontend:${PRODOTTO_VERSION:-1.3.0}
+    container_name: prodotto_frontend
+    restart: unless-stopped
+    networks:
+      - internal_prodotto
+    ports:
+      # Porta storica di questa applicazione: il vhost del reverse proxy
+      # (docs/prodotto.conf) punta qui e non va toccato.
+      - "${FRONTEND_BIND_IP}:${PRODOTTO_BIND_PORT:-8181}:8181"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - prodotto_nginx_logs:/var/log/nginx
+      # NIENTE blocklist fail2ban: quella jail conta i login falliti, e qui i
+      # login non esistono. La difesa contro gli abusi è tutta nei limiti per
+      # IP di docker/prodotto-frontend/nginx.conf.
+      #
+      # mode 1023 = ottale 1777: vedi la nota estesa sul servizio "vendite_frontend".
+      - type: tmpfs
+        target: /var/cache/nginx
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /var/run
+        tmpfs:
+          mode: 1023
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          mode: 1023
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8181/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    depends_on:
+      prodotto_backend:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  prodotto_backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+    image: palmare/backend:${APP_VERSION:-1.0.0}
+    container_name: prodotto_backend
+    restart: unless-stopped
+    networks:
+      - internal_prodotto
+    env_file:
+      - .env
+    environment:
+      # Espone SOLO POST /api/product. Nessuna rotta /api/auth: l'app è
+      # pubblica e non deve avere una superficie di login da bersagliare.
+      APP_MODULE: prodotto
+      DB_USERNAME: ${PRODOTTO_DB_USERNAME}
+      DB_PASSWORD: ${PRODOTTO_DB_PASSWORD}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ${PRODOTTO_LOG_DIR:-/var/log/prodotto}:/var/log/app
+      # NIENTE auth_data: questa applicazione non ha operatori e non deve
+      # nemmeno poter leggere lo store delle credenziali delle altre due.
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          mode: 1023   # = ottale 1777 (rwxrwxrwt); vedi nota sul servizio vendite_frontend
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

@@ -1,0 +1,22 @@
+# Ambiente
+.env
+
+# Dipendenze / autoload generato
+backend/vendor/
+
+# Log applicativi (montati su volume in produzione)
+backend/logs/*.log
+*.log
+
+# Store credenziali locale (solo per test fuori da Docker)
+*.sqlite
+*.sqlite-*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Cache di PHPUnit: artefatto di esecuzione, cambia ad ogni lancio dei test
+backend/.phpunit.result.cache
+backend/.phpunit.cache/

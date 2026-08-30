@@ -1,0 +1,37 @@
+{
+    "name": "palmare/api",
+    "description": "API backend delle tre PWA da telefono (vendite, inventario, scheda articolo)",
+    "type": "project",
+    "license": "proprietary",
+    "require": {
+        "php": ">=8.3",
+        "ext-pdo": "*",
+        "ext-pdo_mysql": "*",
+        "ext-pdo_sqlite": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "App\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "App\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true,
+        "platform": {
+            "php": "8.3.0",
+            "ext-pdo": "8.3.0",
+            "ext-pdo_mysql": "8.3.0",
+            "ext-pdo_sqlite": "8.3.0"
+        }
+    }
+}

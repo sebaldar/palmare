@@ -1,0 +1,27 @@
+# Rotazione del log applicativo PHP di VENDITE.
+# Installare in /etc/logrotate.d/vendite (vedi deploy/README.md).
+#
+# Solo il log PHP: quello di nginx NON passa da questo volume, perché
+# nell'immagine ufficiale access.log/error.log sono symlink a /dev/stdout e
+# /dev/stderr e finiscono nel driver json-file di Docker, che ruota già per
+# conto suo (max-size 10m, max-file 3 in docker-compose.yml).
+#
+# rotate 30 e non 14: con LOG_LEVEL=info questo file è l'audit trail delle
+# vendite (chi ha registrato cosa, e quali codici EAN sono stati modificati
+# con quale valore precedente). Un mese di storico è il minimo utile.
+#
+# copytruncate è necessario due volte: il processo PHP-FPM nel container
+# tiene il file aperto per descrittore, e fail2ban lo segue in polling —
+# entrambi continuano a funzionare perché l'inode non cambia.
+
+/var/log/vendite/*.log
+{
+    daily
+    rotate 30
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su root root
+}
